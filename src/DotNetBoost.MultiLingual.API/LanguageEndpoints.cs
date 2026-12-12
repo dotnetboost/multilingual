@@ -63,6 +63,25 @@ namespace DotNetBoost.MultiLingual.API
         public bool IsActive { get; init; } = true;
     }
 
+    /// <summary>How <c>MapLanguageEndpoints(prefix, configure)</c> maps its routes.</summary>
+    public sealed class LanguageEndpointOptions
+    {
+        /// <summary>
+        /// Where a request's <see cref="IMultiLingualManager"/> comes from — for the routes of a
+        /// second copy of the library, built in a container of its own. <c>null</c>, the default:
+        /// <see cref="HttpContext.RequestServices"/>. The routes read nothing at map time, so no
+        /// map-time container is needed.
+        /// </summary>
+        public Func<HttpContext, IServiceProvider>? RequestServices { get; set; }
+
+        /// <summary>
+        /// Maps <c>DELETE {prefix}/{code}/translations</c>, which removes every translation in a
+        /// language at once. Default: <c>true</c>. Turn it off where rows should only be cleared
+        /// one subject at a time.
+        /// </summary>
+        public bool MapPurge { get; set; } = true;
+    }
+
     /// <summary>Result of purging a language's translations.</summary>
     /// <param name="Code">The language.</param>
     /// <param name="DeletedTranslations">How many rows were removed.</param>
@@ -119,11 +138,58 @@ namespace Microsoft.Extensions.DependencyInjection
         /// <c>DELETE {prefix}/{code}/translations</c> removes content — so secure them before
         /// production.
         /// </para>
+        /// <para>
+        /// The overloads taking a <c>configure</c> callback serve them from another container — a second copy of the
+        /// library built in an <c>IServiceCollection</c> of its own — and can leave the purge route
+        /// out:
+        /// <code>
+        /// app.MapLanguageEndpoints("/api/admin/languages", o =&gt;
+        ///     {
+        ///         o.RequestServices = http =&gt; http.RequestServices.GetRequiredService&lt;SecondScope&gt;().Services;
+        ///         o.MapPurge        = false;
+        ///     })
+        ///     .RequireAuthorization("admin");
+        /// </code>
+        /// </para>
         /// </summary>
         public static RouteGroupBuilder MapLanguageEndpoints(this IEndpointRouteBuilder endpoints, string prefix = "/api/languages")
+            => endpoints.MapLanguages(prefix, configure: null);
+
+        /// <summary>
+        /// As <see cref="MapLanguageEndpoints(IEndpointRouteBuilder, string)"/> under
+        /// <c>/api/languages</c>, mapped as <paramref name="configure"/> says.
+        /// </summary>
+        public static RouteGroupBuilder MapLanguageEndpoints(
+            this IEndpointRouteBuilder endpoints, Action<LanguageEndpointOptions> configure)
+        {
+            ArgumentNullException.ThrowIfNull(configure);
+            return endpoints.MapLanguages("/api/languages", configure);
+        }
+
+        /// <summary>
+        /// As <see cref="MapLanguageEndpoints(IEndpointRouteBuilder, string)"/>, mapped as
+        /// <paramref name="configure"/> says.
+        /// </summary>
+        public static RouteGroupBuilder MapLanguageEndpoints(
+            this IEndpointRouteBuilder endpoints, string prefix, Action<LanguageEndpointOptions> configure)
+        {
+            ArgumentNullException.ThrowIfNull(configure);
+            return endpoints.MapLanguages(prefix, configure);
+        }
+
+        // Three overloads rather than an optional argument, so code compiled against preview.3 —
+        // which calls MapLanguageEndpoints(IEndpointRouteBuilder, string) — keeps running unchanged.
+        private static RouteGroupBuilder MapLanguages(
+            this IEndpointRouteBuilder endpoints, string prefix, Action<LanguageEndpointOptions>? configure)
         {
             ArgumentNullException.ThrowIfNull(endpoints);
             ArgumentException.ThrowIfNullOrWhiteSpace(prefix);
+
+            var options = new LanguageEndpointOptions();
+            configure?.Invoke(options);
+
+            var services = options.RequestServices ?? DefaultRequestServices;
+            IMultiLingualManager Manager(HttpContext http) => services(http).GetRequiredService<IMultiLingualManager>();
 
             var basePath = prefix.TrimEnd('/');
             var group = endpoints.MapGroup(basePath)
@@ -131,41 +197,47 @@ namespace Microsoft.Extensions.DependencyInjection
                 .WithMetadata(new LanguageAgnosticAttribute())
                 .AddEndpointFilter<MultiLingualProblemFilter>();
 
-            group.MapGet("/", GetAllAsync)
+            group.MapGet("/", (HttpContext http, CancellationToken ct) => GetAllAsync(Manager(http), ct))
                 .WithSummary("Lists every language, default first.");
 
-            group.MapGet("/{code}", GetAsync)
+            group.MapGet("/{code}", (string code, HttpContext http, CancellationToken ct) => GetAsync(code, Manager(http), ct))
                 .WithSummary("Gets one language.")
                 .ProducesProblem(StatusCodes.Status404NotFound);
 
-            group.MapPost("/", (CreateLanguageRequest request, IMultiLingualManager multiLingual, CancellationToken ct)
-                    => CreateAsync(request, multiLingual, basePath, ct))
+            group.MapPost("/", (CreateLanguageRequest request, HttpContext http, CancellationToken ct)
+                    => CreateAsync(request, Manager(http), basePath, ct))
                 .WithSummary("Creates a language. The first language created becomes the default.")
                 .ProducesProblem(StatusCodes.Status400BadRequest)
                 .ProducesProblem(StatusCodes.Status409Conflict);
 
-            group.MapPut("/{code}", UpdateAsync)
+            group.MapPut("/{code}", (string code, UpdateLanguageRequest request, HttpContext http, CancellationToken ct)
+                    => UpdateAsync(code, request, Manager(http), ct))
                 .WithSummary("Replaces a language's name, direction and active flag.")
                 .ProducesProblem(StatusCodes.Status400BadRequest)
                 .ProducesProblem(StatusCodes.Status404NotFound)
                 .ProducesProblem(StatusCodes.Status409Conflict);
 
-            group.MapDelete("/{code}", DeleteAsync)
+            group.MapDelete("/{code}", (string code, HttpContext http, CancellationToken ct) => DeleteAsync(code, Manager(http), ct))
                 .WithSummary("Deletes a language. Refused for the default language and while translations in it exist.")
                 .ProducesProblem(StatusCodes.Status404NotFound)
                 .ProducesProblem(StatusCodes.Status409Conflict);
 
-            group.MapPost("/{code}/set-default", SetDefaultAsync)
+            group.MapPost("/{code}/set-default", (string code, HttpContext http, CancellationToken ct) => SetDefaultAsync(code, Manager(http), ct))
                 .WithSummary("Promotes a language to default and demotes the previous one, atomically.")
                 .ProducesProblem(StatusCodes.Status404NotFound)
                 .ProducesProblem(StatusCodes.Status409Conflict);
 
-            group.MapDelete("/{code}/translations", PurgeAsync)
-                .WithSummary("Deletes every translation written in a language, across all entities.")
-                .ProducesProblem(StatusCodes.Status404NotFound);
+            if (options.MapPurge)
+            {
+                group.MapDelete("/{code}/translations", (string code, HttpContext http, CancellationToken ct) => PurgeAsync(code, Manager(http), ct))
+                    .WithSummary("Deletes every translation written in a language, across all entities.")
+                    .ProducesProblem(StatusCodes.Status404NotFound);
+            }
 
             return group;
         }
+
+        private static IServiceProvider DefaultRequestServices(HttpContext http) => http.RequestServices;
 
         private static async Task<Ok<List<LanguageResponse>>> GetAllAsync(IMultiLingualManager multiLingual, CancellationToken ct) =>
             TypedResults.Ok((await multiLingual.Languages.GetAllAsync(ct)).Select(LanguageResponse.From).ToList());

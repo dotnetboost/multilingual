@@ -100,6 +100,30 @@ when another interceptor saves again from its `SavedChanges`. Its changes are no
 that second save runs, so the second save writes them again: an added row is inserted twice, and a
 deleted one fails as a concurrency conflict.
 
+A save another interceptor issues from inside this one's is recognised as nested by what the outer
+save left in the change tracker. Three cases give that check nothing to go on:
+
+- **An outer save that changed only unmapped translatable properties.** The tracker holds nothing
+  for the check to see, so a save nested inside it starts over as a save of its own. Interceptors
+  such as an audit trail do no follow-up save after a save with no tracked changes, so this should
+  not arise.
+- **`SaveChanges(acceptAllChangesOnSuccess: false)`.** The outer entries are never accepted, so a
+  nested save starts over too.
+- **An interceptor registered after this one that throws from `SavingChanges` during a nested
+  save.** That save is never reported finished, and the outer save's completion or failure is
+  counted as the nested one's. The outer save's translations are then not written, and a
+  transaction this library opened is neither committed nor rolled back: it ends when the context is
+  disposed, which rolls it back. It takes three interceptors and a refusal at exactly that point.
+
+## The translation endpoints
+
+`PUT {prefix}/{entityName}/{entityId}` refuses a blank id, an id over 64 characters and a property
+name over 128 characters (400), and a language that does not exist (404). It does not check property
+names against a list, refuse the default language, or cap a value's length: a subject has no
+columns, so the route cannot know which names or languages are meaningful for it. Write your own
+route over `For(entityName, entityId)` where those rules matter. See
+[the REST API](rest-api.md#writing).
+
 ## Providers without a change tracker
 
 Dapper and MongoDB have no LINQ pipeline to rewrite, so two features are EF Core only:
