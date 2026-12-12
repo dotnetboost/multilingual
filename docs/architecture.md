@@ -121,6 +121,20 @@ dotnet test tests/DotNetBoost.MultiLingual.IntegrationTests  # PostgreSQL, SQL S
 dotnet test --collect:"XPlat Code Coverage"                  # with coverage
 ```
 
+CI fails the build when **line coverage falls below 80%** (the `Coverage Gate` job). The number is
+ReportGenerator's merge of `UnitTests`, `ApiTests` and `ProviderTests` on both TFMs: the suites that
+need no Docker. Branch coverage is printed beside it and not gated. Measured 2026-12-12: **94.0%
+line, 84.0% branch** (API 95.8%, Core 95.5%, EF Core 95.5%, Localization 92.1%, Dapper 84.5%).
+
+What that number leaves out:
+
+- **`IntegrationTests` are not counted, so the MongoDB package is not in it at all.** No Docker-free
+  suite loads it, and the PostgreSQL and SQL Server dialect paths are in the same position. Their
+  coverage comes from the container suite, which the gate does not see.
+- **`TestSupport` and generated code are excluded.** The doubles ship in no package. `obj/` holds
+  source-generator output, mainly the API package's OpenAPI XML-comment file, which is over a
+  thousand lines that no test calls.
+
 Adding a store provider? Inherit `TranslationStoreContractTests` and `LanguageStoreContractTests`
 and implement their factory methods — you get the whole behavioural contract (upserts on the
 natural key, atomic default-language flips, batch deletes, purges) for free, guaranteeing your
