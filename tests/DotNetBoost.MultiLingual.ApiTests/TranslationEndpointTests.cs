@@ -246,8 +246,10 @@ public sealed class TranslationEndpointTests
 
     // ------------------------------------------------------------------ problem details
 
+    // A language the subject path does not know is a 404, "Language not found": Set() throws
+    // LanguageNotFoundException. (The entity path's UnknownLanguageException is a 400.)
     [Fact]
-    public async Task AnUnknownLanguage_IsA400ProblemInTheRequestLanguage()
+    public async Task AnUnknownLanguage_IsA404ProblemInTheRequestLanguage()
     {
         await using var app = await TestApp.StartAsync(
             b => b.AddJsonLocalization(o => o.FileProvider = Resources()), "en", "ar");
@@ -284,6 +286,51 @@ public sealed class TranslationEndpointTests
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Empty(app.Translations.All);
+    }
+
+    [Fact]
+    public async Task AnIdLongerThanAKeyHolds_IsA400Problem_NotA500()
+    {
+        await using var app = await TestApp.StartAsync("en");
+
+        var id       = new string('k', EntityKey.MaxLength + 1);
+        var response = await app.Client.PutAsJsonAsync($"/api/translations/MediaFile/{id}", new
+        {
+            translations = new Dictionary<string, Dictionary<string, string?>> { ["en"] = new() { ["AltText"] = "x" } }
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+        Assert.Empty(app.Translations.All);
+
+        // Exactly at the limit is fine.
+        (await app.Client.PutAsJsonAsync($"/api/translations/MediaFile/{id[1..]}", new
+        {
+            translations = new Dictionary<string, Dictionary<string, string?>> { ["en"] = new() { ["AltText"] = "x" } }
+        })).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task APropertyNameLongerThanTheColumn_IsA400ValidationProblem_AndNothingIsWritten()
+    {
+        await using var app = await TestApp.StartAsync("en", "ar");
+
+        var response = await app.Client.PutAsJsonAsync(Subject, new
+        {
+            translations = new Dictionary<string, Dictionary<string, string?>>
+            {
+                ["en"] = new() { ["AltText"] = "fine" },
+                ["ar"] = new() { [new string('p', 129)] = "too long" }
+            }
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("application/problem+json", response.Content.Headers.ContentType?.MediaType);
+
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var error   = Assert.Single(problem.GetProperty("errors").EnumerateObject());
+        Assert.StartsWith("translations.ar.", error.Name, StringComparison.Ordinal);
+        Assert.Empty(app.Translations.All);   // the valid language in the batch is not written either
     }
 
     [Fact]

@@ -6,7 +6,37 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+Serves a second copy of the library — one built in an application's own `IServiceCollection` —
+over HTTP, and makes the `Accept-Language` rule public for code that negotiates without the
+middleware. Every call that compiled against preview.3 compiles and behaves the same, apart from the
+two 500s below, which are now 400s.
+
+### Added
+- **`MapLanguageEndpoints(prefix, configure)`** with `LanguageEndpointOptions`: `RequestServices`
+  says where a request's `IMultiLingualManager` comes from (default: `HttpContext.RequestServices`),
+  and `MapPurge = false` leaves out `DELETE {prefix}/{code}/translations`.
+- **`MapTranslationEndpoints(prefix, configure)`** with `TranslationEndpointOptions`: `Container`
+  is the container whose `ExposeOverHttp` list decides what is mapped (default:
+  `endpoints.ServiceProvider`), and `RequestServices` where a request's manager and exposed list
+  come from. `Container` without `RequestServices` throws at map time. With `RequestServices` set,
+  the routes negotiate `Accept-Language` against that copy's own languages, since
+  `UseMultiLingual()` resolves only the main container's, and report the result on
+  `Content-Language`.
+- **`AcceptLanguageNegotiation.Negotiate(request, languages)`** and
+  **`ResolveAsync(request, languageAccessor)`**, in the API package: the rule `UseMultiLingual()`
+  applies — highest quality first, exact code then without the region, active languages only, `*`
+  and `q=0` selecting nothing — for code that negotiates without the middleware. The middleware now
+  goes through the same code. `ResolveAsync` uses the accessor's cached lookups, not a store read.
+
+### Changed
+- `MapLanguageEndpoints` and `MapTranslationEndpoints` take an optional `configure` argument after
+  `prefix`. Source-compatible; code compiled against preview.3 has to be recompiled.
+
 ### Fixed
+- **`PUT {prefix}/{entityName}/{entityId}` answers 400, not 500, for an id over 64 characters or a
+  property name over 128.** The id was refused by an `InvalidOperationException` the problem filter
+  did not catch, and the property name by the database. Both are now checked before the write, as
+  problem details; the property name as a validation problem naming each field.
 - **A concurrency conflict now surfaces as `DbUpdateConcurrencyException` on PostgreSQL and SQL
   Server.** In a save that writes translations without a retrying strategy, the save interceptor
   rolled back its own transaction from EF's `ThrowingConcurrencyException` hook. EF raises that hook

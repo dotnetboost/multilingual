@@ -52,6 +52,18 @@ changed. If the cache is unreachable, instances keep serving their cached list a
 and the cache expiry still applies. For another backend, implement `ILanguageChangeSignal` and
 register it with `UseLanguageChangeSignal<T>()`.
 
+**Two copies of the library sharing one cache** — the main one and a second copy built in a
+container of its own, say — should each pass their own key. The default key is
+`DotNetBoost.MultiLingual:languages:version`, so two copies left on it share one signal: a language
+change in either makes every instance of the other reload its list for nothing.
+
+```csharp
+second.AddMultiLingual()
+    .UseCustomStores(…)
+    .SynchronizeLanguagesThroughDistributedCache(key: "MyApp:admin-languages:version")
+    .Build();
+```
+
 ## The request's language
 
 In ASP.NET Core, `app.UseMultiLingual()` resolves it from `Accept-Language` — see
@@ -59,6 +71,15 @@ In ASP.NET Core, `app.UseMultiLingual()` resolves it from `Accept-Language` — 
 
 ```csharp
 await multiLingual.UseLanguageAsync("ar");   // returns false if "ar" is unknown or inactive
+```
+
+Where the middleware does not run, or for a second copy of the library whose languages differ from
+the main one's, `AcceptLanguageNegotiation` applies the same rule to a request without it —
+see [negotiating without the middleware](rest-api.md#negotiating-without-the-middleware):
+
+```csharp
+var language = await AcceptLanguageNegotiation.ResolveAsync(http.Request, multiLingual.Languages, ct);
+await multiLingual.UseLanguageAsync(language.Code, ct);
 ```
 
 `CurrentLanguage` and `DefaultLanguage` throw `NoLanguageConfiguredException` while no language has

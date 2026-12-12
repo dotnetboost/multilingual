@@ -1,9 +1,7 @@
 using DotNetBoost.MultiLingual.Core;
 using DotNetBoost.MultiLingual.Core.Interfaces;
-using DotNetBoost.MultiLingual.Core.Models;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.Primitives;
 using Microsoft.Net.Http.Headers;
 using System.Globalization;
 
@@ -33,19 +31,13 @@ internal sealed class LanguageResolutionMiddleware(RequestDelegate next, ILangua
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(languageContext);
 
-        var all             = await catalog.GetAllAsync(context.RequestAborted);
-        var defaultLanguage = all.FirstOrDefault(l => l.IsDefault);
-
         // Bootstrapping: with no languages configured yet, leave the request unresolved so the
         // language endpoints still work. Anything that needs a language throws a clear 409.
-        if (defaultLanguage is null)
+        if (!await ApplyAsync(context.Request, catalog, languageContext, context.RequestAborted))
         {
             await next(context);
             return;
         }
-
-        var (resolved, honoured) = ReadHeaderLanguage(context.Request, all);
-        languageContext.Apply(resolved ?? defaultLanguage, defaultLanguage, honoured);
 
         context.Response.Headers[HeaderNames.ContentLanguage] = languageContext.Current.Code;
         context.Response.Headers.Append(HeaderNames.Vary, HeaderNames.AcceptLanguage);
@@ -60,56 +52,21 @@ internal sealed class LanguageResolutionMiddleware(RequestDelegate next, ILangua
     }
 
     /// <summary>
-    /// Picks the highest-quality <c>Accept-Language</c> entry that matches an active language.
-    /// <c>*</c> never selects a language — it means "anything", which is what the default already
-    /// is — but it does make falling back to the default count as honoured.
+    /// Applies the request's language to <paramref name="languageContext"/> — the negotiated one,
+    /// else the default — by <see cref="AcceptLanguageNegotiation"/>'s rule. False, and nothing
+    /// applied, while no language exists yet.
     /// </summary>
-    internal static (LanguageInfo? Match, bool Honoured) ReadHeaderLanguage(
-        HttpRequest request, IReadOnlyList<LanguageInfo> languages)
+    internal static async Task<bool> ApplyAsync(
+        HttpRequest request, ILanguageCatalog catalog, ILanguageContext languageContext, CancellationToken ct)
     {
-        if (!request.Headers.TryGetValue(HeaderNames.AcceptLanguage, out var raw) || StringValues.IsNullOrEmpty(raw))
-            return (null, true);
+        var all             = await catalog.GetAllAsync(ct);
+        var defaultLanguage = all.FirstOrDefault(l => l.IsDefault);
+        if (defaultLanguage is null)
+            return false;
 
-        if (!StringWithQualityHeaderValue.TryParseList(raw.OfType<string>().ToList(), out var parsed) || parsed is null)
-            return (null, true);
-
-        // OrderByDescending is stable, so equal weights keep the caller's order.
-        var ordered = parsed
-            .Where(v => v.Quality is null or > 0)
-            .OrderByDescending(v => v.Quality ?? 1.0);
-
-        var namedSpecificLanguage = false;
-        var acceptsAnything       = false;
-
-        foreach (var candidate in ordered)
-        {
-            var value = candidate.Value.Value;
-            if (string.IsNullOrWhiteSpace(value))
-                continue;
-
-            if (value == "*")
-            {
-                acceptsAnything = true;
-                continue;
-            }
-
-            namedSpecificLanguage = true;
-
-            var exact = languages.FirstOrDefault(l =>
-                l.IsActive && string.Equals(l.Code, value, StringComparison.OrdinalIgnoreCase));
-            if (exact is not null)
-                return (exact, true);
-
-            var separator = value.IndexOf('-', StringComparison.Ordinal);
-            var bare      = separator > 0 ? value[..separator] : value;
-
-            var partial = languages.FirstOrDefault(l =>
-                l.IsActive && string.Equals(l.Code, bare, StringComparison.OrdinalIgnoreCase));
-            if (partial is not null)
-                return (partial, true);
-        }
-
-        return (null, !namedSpecificLanguage || acceptsAnything);
+        var (resolved, honoured) = AcceptLanguageNegotiation.Read(request, all);
+        languageContext.Apply(resolved ?? defaultLanguage, defaultLanguage, honoured);
+        return true;
     }
 }
 

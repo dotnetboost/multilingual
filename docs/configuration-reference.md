@@ -48,8 +48,9 @@ Set through `AddMultiLingual(o => …)` or the builder methods above. Registered
 |---|---|
 | `app.UseMultiLingual()` | Resolve `Accept-Language` into the request's language |
 | `app.UseMultiLingual(o => …)` | The same, with `MultiLingualRequestOptions` |
-| `app.MapLanguageEndpoints(prefix)` | Language administration under `prefix` (default `/api/languages`). Returns the route group |
-| `app.MapTranslationEndpoints(prefix)` | Translation reads and writes under `prefix` (default `/api/translations`), for the names given to `.ExposeOverHttp(...)`. Returns the route group |
+| `app.MapLanguageEndpoints(prefix, configure)` | Language administration under `prefix` (default `/api/languages`). `configure` sets `LanguageEndpointOptions`: `RequestServices` (where the manager comes from), `MapPurge` (default `true`). Returns the route group |
+| `app.MapTranslationEndpoints(prefix, configure)` | Translation reads and writes under `prefix` (default `/api/translations`), for the names given to `.ExposeOverHttp(...)`. `configure` sets `TranslationEndpointOptions`: `Container` (whose exposed list is mapped), `RequestServices` (where the manager comes from; required with `Container`). Returns the route group |
+| `AcceptLanguageNegotiation.Negotiate(request, languages)` / `.ResolveAsync(request, accessor)` | The `Accept-Language` rule of `UseMultiLingual()`, for code that negotiates without it |
 | `services.AddExceptionHandler<MultiLingualExceptionHandler>()` | Library exceptions as problem details |
 | `AddOpenApi(o => o.AddAcceptLanguageParameter())` | Document `Accept-Language` on every operation (`net10.0`) |
 | `[LanguageAgnostic]` | Leave one operation or controller out of that |

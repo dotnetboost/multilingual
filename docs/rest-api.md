@@ -54,6 +54,23 @@ app.UseMultiLingual(o =>
 
 See [localized messages](localization.md#which-language) for when that matters.
 
+### Negotiating without the middleware
+
+The rule is public, in `AcceptLanguageNegotiation`, for code that picks a language without
+`UseMultiLingual()`: a route outside the pipeline branch it runs in, or text read against
+[a second copy of the library](#a-second-copy-of-the-library) whose languages differ from the main
+one's.
+
+```csharp
+// The best active match, or null. Nothing is applied anywhere.
+LanguageInfo? match = AcceptLanguageNegotiation.Negotiate(http.Request, languages);
+
+// The best match among a copy's languages, else its default — from that copy's language cache.
+LanguageInfo reading = await AcceptLanguageNegotiation.ResolveAsync(http.Request, secondManager.Languages, ct);
+```
+
+Neither sets the request's language; pass the result to `UseLanguageAsync(code)` for that.
+
 ## The language endpoints
 
 `app.MapLanguageEndpoints()` maps language administration under `/api/languages` (pass another
@@ -96,6 +113,15 @@ app.MapLanguageEndpoints().RequireAuthorization("admin");
 
 The [`samples/`](../samples) apps map them without `[Authorize]` on purpose: they are showcases and
 run without an identity provider. Do not copy that part into a real application.
+
+### Leaving the purge route out
+
+`DELETE {prefix}/{code}/translations` removes every translation in a language at once. Where rows
+should only be cleared one subject at a time, do not map it:
+
+```csharp
+app.MapLanguageEndpoints(configure: o => o.MapPurge = false);
+```
 
 ## The translation endpoints
 
@@ -151,6 +177,16 @@ A `null` value removes that stored row; a language or property the body omits is
 unknown language code is a `404` problem (`LanguageNotFound`), reported at the request, not after
 half the batch has been written.
 
+Refused before anything is written, as `400` problems: a blank id, an id longer than 64 characters
+(`EntityKey.MaxLength`), and a property name longer than 128 characters — the column's length; that
+one is a validation problem naming each offending field.
+
+What the route does **not** check, because a subject has no columns of its own: property names are
+free (any name is stored as a row), the default language is a row like any other, and values have
+no length limit. An empty or whitespace value is stored as written; only `null` removes a row. An
+application that needs those rules — a fixed set of property names, a cap on the value, no row for
+the default language — writes its own route over `For(entityName, entityId)`.
+
 ### Reading a page at once
 
 `POST .../resolve` is the one to use for a listing: it resolves every id in one query, with the
@@ -175,6 +211,48 @@ app.MapTranslationEndpoints().RequireAuthorization("content-editor");
 
 > The exposure list decides which entities are reachable. It is not an authorization check: it
 > cannot tell one caller from another. Compose a policy on the group as well.
+
+## A second copy of the library
+
+An application can run more than one copy of the library: one bound to its main `DbContext` in the
+main container, and another — its own languages and the text it translates for itself, say — in a
+second `IServiceCollection` it builds. Both sets of routes can be mapped. The options say where a
+request's services come from:
+
+```csharp
+// The second copy's scope for this request, disposed with it.
+Func<HttpContext, IServiceProvider> second =
+    http => http.RequestServices.GetRequiredService<SecondScope>().Services;
+
+app.MapLanguageEndpoints("/api/admin/languages", o =>
+    {
+        o.RequestServices = second;
+        o.MapPurge        = false;
+    })
+    .RequireAuthorization("admin");
+
+app.MapTranslationEndpoints("/api/admin/translations", o =>
+    {
+        o.Container       = secondRoot;   // its ExposeOverHttp list decides what is mapped
+        o.RequestServices = second;       // its manager reads and writes its store
+    })
+    .RequireAuthorization("admin");
+```
+
+| Option | Default | What it does |
+|---|---|---|
+| `LanguageEndpointOptions.RequestServices` | `HttpContext.RequestServices` | Where a request's `IMultiLingualManager` comes from |
+| `LanguageEndpointOptions.MapPurge` | `true` | Maps `DELETE {prefix}/{code}/translations` |
+| `TranslationEndpointOptions.Container` | `endpoints.ServiceProvider` | The container whose exposed list is read, once, at map time |
+| `TranslationEndpointOptions.RequestServices` | `HttpContext.RequestServices` | Where a request's manager and exposed list come from. Required when `Container` is set: mapping throws otherwise, so one container's list is never paired with another's manager |
+
+`UseMultiLingual()` resolves the **main** container's language. When `RequestServices` is set, the
+translation routes negotiate `Accept-Language` against the second copy's own active languages, by
+the same rule, and report what they picked on `Content-Language`, so `.../resolved` and
+`.../resolve` answer in a language that copy has. Problem details are still localized through the
+request's own services.
+
+## Base-language mode and subjects
 
 Subjects addressed this way have no columns of their own, so in
 [base-language mode](base-language.md) every language they carry — the base language included — is
