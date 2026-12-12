@@ -5,6 +5,7 @@ using DotNetBoost.MultiLingual.TestSupport;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -194,6 +195,46 @@ public sealed class SecondCopyEndpointTests
         // The main container exposes MediaFile, but the second container's (empty) list decides.
         var response = await app.GetTestClient().GetAsync("/api/admin/translations/MediaFile/1");
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    /// <summary>
+    /// <c>RequestServices</c> without <c>Container</c>: the routes are mapped from the main
+    /// container's exposed list, but a request reads the other copy's, which that copy never
+    /// registered. Every name is then a 404, as an unexposed name is — not a 500.
+    /// </summary>
+    [Fact]
+    public async Task RequestServices_ToACopyThatExposesNothing_Answers404_Not500()
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Logging.ClearProviders();
+        builder.Services.AddMultiLingual()
+            .UseCustomStores(_ => new InMemoryTranslationStore(), _ => new InMemoryLanguageStore())
+            .ExposeOverHttp(e => e.Allow("MediaFile"))
+            .Build();
+
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddMultiLingual().UseCustomStores(_ => new InMemoryTranslationStore(), _ => new InMemoryLanguageStore()).Build();
+        await using var second = services.BuildServiceProvider();
+
+        await using var app = builder.Build();
+        app.MapTranslationEndpoints("/api/admin/translations", o => o.RequestServices = _ => second);
+        await app.StartAsync();
+
+        var response = await app.GetTestClient().GetAsync("/api/admin/translations/MediaFile/1");
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    /// <summary>The preview.3 signatures still exist, so code compiled against them runs unchanged.</summary>
+    [Fact]
+    public void ThePreview3MappingSignatures_AreStillThere()
+    {
+        var extensions = typeof(Microsoft.Extensions.DependencyInjection.LanguageEndpointRouteBuilderExtensions);
+        Assert.NotNull(extensions.GetMethod("MapLanguageEndpoints", [typeof(IEndpointRouteBuilder), typeof(string)]));
+
+        var translations = typeof(Microsoft.Extensions.DependencyInjection.TranslationEndpointRouteBuilderExtensions);
+        Assert.NotNull(translations.GetMethod("MapTranslationEndpoints", [typeof(IEndpointRouteBuilder), typeof(string)]));
     }
 
     // ------------------------------------------------------------------ helpers

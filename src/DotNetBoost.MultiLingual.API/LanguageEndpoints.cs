@@ -139,7 +139,7 @@ namespace Microsoft.Extensions.DependencyInjection
         /// production.
         /// </para>
         /// <para>
-        /// <paramref name="configure"/> serves them from another container — a second copy of the
+        /// The overloads taking a <c>configure</c> callback serve them from another container — a second copy of the
         /// library built in an <c>IServiceCollection</c> of its own — and can leave the purge route
         /// out:
         /// <code>
@@ -152,10 +152,35 @@ namespace Microsoft.Extensions.DependencyInjection
         /// </code>
         /// </para>
         /// </summary>
+        public static RouteGroupBuilder MapLanguageEndpoints(this IEndpointRouteBuilder endpoints, string prefix = "/api/languages")
+            => endpoints.MapLanguages(prefix, configure: null);
+
+        /// <summary>
+        /// As <see cref="MapLanguageEndpoints(IEndpointRouteBuilder, string)"/> under
+        /// <c>/api/languages</c>, mapped as <paramref name="configure"/> says.
+        /// </summary>
         public static RouteGroupBuilder MapLanguageEndpoints(
-            this IEndpointRouteBuilder endpoints,
-            string prefix = "/api/languages",
-            Action<LanguageEndpointOptions>? configure = null)
+            this IEndpointRouteBuilder endpoints, Action<LanguageEndpointOptions> configure)
+        {
+            ArgumentNullException.ThrowIfNull(configure);
+            return endpoints.MapLanguages("/api/languages", configure);
+        }
+
+        /// <summary>
+        /// As <see cref="MapLanguageEndpoints(IEndpointRouteBuilder, string)"/>, mapped as
+        /// <paramref name="configure"/> says.
+        /// </summary>
+        public static RouteGroupBuilder MapLanguageEndpoints(
+            this IEndpointRouteBuilder endpoints, string prefix, Action<LanguageEndpointOptions> configure)
+        {
+            ArgumentNullException.ThrowIfNull(configure);
+            return endpoints.MapLanguages(prefix, configure);
+        }
+
+        // Three overloads rather than an optional argument, so code compiled against preview.3 —
+        // which calls MapLanguageEndpoints(IEndpointRouteBuilder, string) — keeps running unchanged.
+        private static RouteGroupBuilder MapLanguages(
+            this IEndpointRouteBuilder endpoints, string prefix, Action<LanguageEndpointOptions>? configure)
         {
             ArgumentNullException.ThrowIfNull(endpoints);
             ArgumentException.ThrowIfNullOrWhiteSpace(prefix);

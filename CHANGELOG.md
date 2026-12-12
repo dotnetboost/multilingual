@@ -8,14 +8,16 @@ All notable changes to this project are documented here. The format follows
 
 Serves a second copy of the library — one built in an application's own `IServiceCollection` —
 over HTTP, and makes the `Accept-Language` rule public for code that negotiates without the
-middleware. Every call that compiled against preview.3 compiles and behaves the same, apart from the
-two 500s below, which are now 400s.
+middleware. Every call that compiled against preview.3 compiles, runs without recompiling, and
+behaves the same, apart from the two 500s below, which are now 400s.
 
 ### Added
-- **`MapLanguageEndpoints(prefix, configure)`** with `LanguageEndpointOptions`: `RequestServices`
+- **`MapLanguageEndpoints(configure)`** and **`MapLanguageEndpoints(prefix, configure)`**, new
+  overloads beside the unchanged `MapLanguageEndpoints(prefix)`, with `LanguageEndpointOptions`: `RequestServices`
   says where a request's `IMultiLingualManager` comes from (default: `HttpContext.RequestServices`),
   and `MapPurge = false` leaves out `DELETE {prefix}/{code}/translations`.
-- **`MapTranslationEndpoints(prefix, configure)`** with `TranslationEndpointOptions`: `Container`
+- **`MapTranslationEndpoints(configure)`** and **`MapTranslationEndpoints(prefix, configure)`**,
+  new overloads beside the unchanged `MapTranslationEndpoints(prefix)`, with `TranslationEndpointOptions`: `Container`
   is the container whose `ExposeOverHttp` list decides what is mapped (default:
   `endpoints.ServiceProvider`), and `RequestServices` where a request's manager and exposed list
   come from. `Container` without `RequestServices` throws at map time. With `RequestServices` set,
@@ -29,9 +31,6 @@ two 500s below, which are now 400s.
   goes through the same code. `ResolveAsync` uses the accessor's cached lookups, not a store read.
 
 ### Changed
-- `MapLanguageEndpoints` and `MapTranslationEndpoints` take an optional `configure` argument after
-  `prefix`. Source-compatible; code compiled against preview.3 has to be recompiled.
-
 ### Fixed
 - **`PUT {prefix}/{entityName}/{entityId}` answers 400, not 500, for an id over 64 characters or a
   property name over 128.** The id was refused by an `InvalidOperationException` the problem filter

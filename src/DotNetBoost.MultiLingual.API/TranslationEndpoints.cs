@@ -225,7 +225,7 @@ namespace Microsoft.Extensions.DependencyInjection
         /// </code>
         /// </para>
         /// <para>
-        /// <paramref name="configure"/> serves a second copy of the library, built in a container
+        /// The overloads taking a <c>configure</c> callback serve a second copy of the library, built in a container
         /// of its own — its exposed list decides what is mapped, and its store is read and written:
         /// <code>
         /// app.MapTranslationEndpoints("/api/admin/translations", o =&gt;
@@ -245,10 +245,43 @@ namespace Microsoft.Extensions.DependencyInjection
         /// <see cref="TranslationEndpointOptions.Container"/> is set without
         /// <see cref="TranslationEndpointOptions.RequestServices"/>.
         /// </exception>
+        public static RouteGroupBuilder MapTranslationEndpoints(this IEndpointRouteBuilder endpoints, string prefix = "/api/translations")
+            => endpoints.MapTranslations(prefix, configure: null);
+
+        /// <summary>
+        /// As <see cref="MapTranslationEndpoints(IEndpointRouteBuilder, string)"/> under
+        /// <c>/api/translations</c>, mapped as <paramref name="configure"/> says.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// <see cref="TranslationEndpointOptions.Container"/> is set without
+        /// <see cref="TranslationEndpointOptions.RequestServices"/>.
+        /// </exception>
         public static RouteGroupBuilder MapTranslationEndpoints(
-            this IEndpointRouteBuilder endpoints,
-            string prefix = "/api/translations",
-            Action<TranslationEndpointOptions>? configure = null)
+            this IEndpointRouteBuilder endpoints, Action<TranslationEndpointOptions> configure)
+        {
+            ArgumentNullException.ThrowIfNull(configure);
+            return endpoints.MapTranslations("/api/translations", configure);
+        }
+
+        /// <summary>
+        /// As <see cref="MapTranslationEndpoints(IEndpointRouteBuilder, string)"/>, mapped as
+        /// <paramref name="configure"/> says.
+        /// </summary>
+        /// <exception cref="InvalidOperationException">
+        /// <see cref="TranslationEndpointOptions.Container"/> is set without
+        /// <see cref="TranslationEndpointOptions.RequestServices"/>.
+        /// </exception>
+        public static RouteGroupBuilder MapTranslationEndpoints(
+            this IEndpointRouteBuilder endpoints, string prefix, Action<TranslationEndpointOptions> configure)
+        {
+            ArgumentNullException.ThrowIfNull(configure);
+            return endpoints.MapTranslations(prefix, configure);
+        }
+
+        // Three overloads rather than an optional argument, so code compiled against preview.3 —
+        // which calls MapTranslationEndpoints(IEndpointRouteBuilder, string) — keeps running unchanged.
+        private static RouteGroupBuilder MapTranslations(
+            this IEndpointRouteBuilder endpoints, string prefix, Action<TranslationEndpointOptions>? configure)
         {
             ArgumentNullException.ThrowIfNull(endpoints);
             ArgumentException.ThrowIfNullOrWhiteSpace(prefix);
@@ -501,9 +534,13 @@ namespace Microsoft.Extensions.DependencyInjection
                         http.Response.Headers.Append(HeaderNames.Vary, HeaderNames.AcceptLanguage);
                 }
 
-                return (services.GetRequiredService<ExposedTranslationEntities>(), multiLingual);
+                // A copy that never called ExposeOverHttp exposes nothing: every name is a 404, as an
+                // unexposed name is, rather than a 500 from a missing registration.
+                return (services.GetService<ExposedTranslationEntities>() ?? NothingExposed, multiLingual);
             }
         }
+
+        private static readonly ExposedTranslationEntities NothingExposed = new();
 
         private static readonly IReadOnlyDictionary<string, IReadOnlyDictionary<string, string?>> EmptyTranslations =
             new Dictionary<string, IReadOnlyDictionary<string, string?>>();
