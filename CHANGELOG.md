@@ -30,7 +30,6 @@ behaves the same, apart from the two 500s below, which are now 400s.
   and `q=0` selecting nothing — for code that negotiates without the middleware. The middleware now
   goes through the same code. `ResolveAsync` uses the accessor's cached lookups, not a store read.
 
-### Changed
 ### Fixed
 - **`PUT {prefix}/{entityName}/{entityId}` answers 400, not 500, for an id over 64 characters or a
   property name over 128.** The id was refused by an `InvalidOperationException` the problem filter
