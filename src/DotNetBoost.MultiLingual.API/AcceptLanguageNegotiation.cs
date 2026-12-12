@@ -103,16 +103,18 @@ public static class AcceptLanguageNegotiation
         var acceptsAnything = false;
 
         // OrderByDescending is stable, so equal weights keep the caller's order.
-        foreach (var entry in parsed.Where(v => v.Quality is null or > 0).OrderByDescending(v => v.Quality ?? 1.0))
-        {
-            var value = entry.Value.Value;
-            if (string.IsNullOrWhiteSpace(value))
-                continue;
+        var values = parsed
+            .Where(v => v.Quality is null or > 0)
+            .OrderByDescending(v => v.Quality ?? 1.0)
+            .Select(v => v.Value.Value)
+            .Where(value => !string.IsNullOrWhiteSpace(value));
 
+        foreach (var value in values)
+        {
             if (value == "*")
                 acceptsAnything = true;
             else
-                codes.Add(value);
+                codes.Add(value!);
         }
 
         return (codes, acceptsAnything);

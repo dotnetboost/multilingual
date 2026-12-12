@@ -483,13 +483,10 @@ namespace Microsoft.Extensions.DependencyInjection
 
             foreach (var (languageCode, values) in translations)
             {
-                foreach (var propertyName in (values ?? NoValues).Keys)
+                foreach (var propertyName in (values ?? NoValues).Keys.Where(name => name.Length > MaxPropertyNameLength))
                 {
-                    if (propertyName.Length > MaxPropertyNameLength)
-                    {
-                        errors[$"translations.{languageCode}.{propertyName[..32]}…"] =
-                            [$"The property name is {propertyName.Length} characters long; property names hold at most {MaxPropertyNameLength}."];
-                    }
+                    errors[$"translations.{languageCode}.{propertyName[..32]}…"] =
+                        [$"The property name is {propertyName.Length} characters long; property names hold at most {MaxPropertyNameLength}."];
                 }
             }
 
