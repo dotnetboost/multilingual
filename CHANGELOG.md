@@ -6,10 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.0.0-preview.4] - 2026-12-17
+
 Serves a second copy of the library — one built in an application's own `IServiceCollection` —
 over HTTP, and makes the `Accept-Language` rule public for code that negotiates without the
 middleware. Every call that compiled against preview.3 compiles, runs without recompiling, and
-behaves the same, apart from the two 500s below, which are now 400s.
+behaves the same, apart from the two 500s below, which are now 400s, and a concurrency conflict on
+PostgreSQL or SQL Server, which now surfaces as `DbUpdateConcurrencyException` (a
+`DbUpdateException`, so existing `catch` blocks still catch it).
 
 ### Added
 - **`MapLanguageEndpoints(configure)`** and **`MapLanguageEndpoints(prefix, configure)`**, new
@@ -382,7 +386,8 @@ application keeps the versions its runtime ships.
 Single-column keys only, no `AddDbContextPool`, and SQL Server compatibility level 130 or higher.
 `docs/limitations.md` lists them all, with the reasons.
 
-[Unreleased]: https://github.com/dotnetboost/multilingual/compare/v1.0.0-preview.3...HEAD
+[Unreleased]: https://github.com/dotnetboost/multilingual/compare/v1.0.0-preview.4...HEAD
+[1.0.0-preview.4]: https://github.com/dotnetboost/multilingual/compare/v1.0.0-preview.3...v1.0.0-preview.4
 [1.0.0-preview.3]: https://github.com/dotnetboost/multilingual/compare/v1.0.0-preview.2...v1.0.0-preview.3
 [1.0.0-preview.2]: https://github.com/dotnetboost/multilingual/compare/v1.0.0-preview.1...v1.0.0-preview.2
 [1.0.0-preview.1]: https://github.com/dotnetboost/multilingual/releases/tag/v1.0.0-preview.1
